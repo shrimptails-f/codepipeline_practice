@@ -1,0 +1,69 @@
+# https://taskfile.dev
+
+version: '3'
+
+env:
+  USER_DIR: /home/dev/backend
+
+tasks:
+  setup:
+    desc: "ローカル環境のセットアップを行う。(gitコマンドが使用できるようにする)"
+    cmds:
+      - cp {{.APP_ROOT}}/.gitconfig ~/.gitconfig
+      - git config --global core.autocrlf input
+      - git config --global --add safe.directory {{.APP_ROOT}}
+      # わざわざコピーする理由は、commit時に毎回メアドとユーザー名の設定(.gitconfigの作成)を求められ面倒なので、git cloneするなら作成済みであろう.gitconfigを使うという魂胆である。
+      # だが、Windowsユーザーが.gitconfigを使用中と解釈されるようでgit configコマンドが失敗するため、ファイルをコピーする必要がある。
+      # core.autocrlf inputを使用する理由は、Linuxの改行コードが原因で差分が表示されてしまうため。
+      # safe.directory $APP_ROOTを使用する理由は、WSL2側に配置しgitを使うには毎回求められるため。
+
+  codex:
+    desc: "codexに権限をあたえて、コマンド確認させずに実行します。DevContainer(ガードレール付環境)内でのみ実行してください。"
+    cmds:
+      - codex --dangerously-bypass-approvals-and-sandbox
+
+  seed:
+    desc: "DynamoDBにサンプルデータを投入します。"
+    dir: tools/seeder
+    cmds:
+      - go run main.go
+
+  test:
+    desc: "カバレッジ率を取得する。"
+    cmds:
+      - go test -race -coverprofile=coverage.out ./internal/...
+      - go tool cover -html=coverage.out -o coverage.html
+      - rm coverage.out
+
+  infra:install:
+    desc: "Go CDK と CLI 依存関係をインストールする"
+    dir: infra
+    cmds:
+      - npm install
+      - go mod tidy
+
+  infra:deploy:aws:
+    desc: "実AWSにテーブルをデプロイ"
+    dir: infra
+    cmds:
+      - npm run bootstrap
+      - npm run deploy
+
+  infra:destroy:aws:
+    desc: "実AWSのCDKスタックを削除"
+    dir: infra
+    cmds:
+      - npm run destroy
+
+  infra:deploy:local:
+    desc: "LocalStackにテーブルをデプロイ"
+    dir: infra
+    cmds:
+      - npm run bootstrap:local
+      - npm run deploy:local
+
+  infra:destroy:local:
+    desc: "LocalStackのCDKスタックを削除"
+    dir: infra
+    cmds:
+      - npm run destroy:local
