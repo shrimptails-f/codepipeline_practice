@@ -10,7 +10,7 @@ func main() {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
+		_, _ = w.Write([]byte(`{"message":"deployed Hello, World!"}`))
 	})
 
 	const port string = ":80"
