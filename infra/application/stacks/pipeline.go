@@ -49,7 +49,7 @@ func NewPipelineStack(scope constructs.Construct, id string, cfg config.Config, 
 			"build": map[string]interface{}{
 				"commands": []string{
 					"echo Build started on `date`",
-					"docker build -t $IMAGE_REPO_NAME:$IMAGE_TAG .",
+					"docker build -f build/Dockerfile -t $IMAGE_REPO_NAME:$IMAGE_TAG .",
 					"docker tag $IMAGE_REPO_NAME:$IMAGE_TAG $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG",
 				},
 			},
