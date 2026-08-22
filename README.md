@@ -44,3 +44,4 @@ GitHub の変更を起点に、簡素な ECS Fargate アプリケーションを
 ## 設計書
 
 - [ディレクトリ構成](/home/dev/backend/docs/directory-structure.md)
+- [CodePipeline 設計](/home/dev/backend/docs/pipeline-design.md)

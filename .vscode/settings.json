@@ -31,6 +31,11 @@
         "awsapigateway",
         "awsecr",
         "usecase",
-        "awsiam"
+        "awsiam",
+        "awscodebuild",
+        "imagedefinitions",
+        "shrimptails",
+        "awscodepipeline",
+        "awscodepipelineactions"
     ]
 }

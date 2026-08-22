@@ -29,34 +29,40 @@ func NewPipelineStack(scope constructs.Construct, id string, cfg config.Config, 
 		"printf '[{\"name\":\"%s\",\"imageUri\":\"%%s\"}]' $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG > imagedefinitions.json",
 		common.AppContainerName,
 	)
+
+	// Build ステージ
 	buildSpecObject := map[string]interface{}{
 		"version": "0.2",
 		"phases": map[string]interface{}{
+			// ECRログイン
+			// イメージタグ生成
 			"pre_build": map[string]interface{}{
 				"commands": []string{
 					"echo Logging in to Amazon ECR...",
 					"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com",
-					"COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)",
-					"export IMAGE_TAG=${COMMIT_HASH:=latest}",
+					// 初回デプロイ用のイメージをタグ1で手動push済みのため、ビルド番号に1を加算する。
+					"export IMAGE_TAG=$((CODEBUILD_BUILD_NUMBER + 1))",
 				},
 			},
+			// Docker イメージをビルド
+			// 採番タグを付与する
 			"build": map[string]interface{}{
 				"commands": []string{
 					"echo Build started on `date`",
 					"docker build -t $IMAGE_REPO_NAME:$IMAGE_TAG .",
 					"docker tag $IMAGE_REPO_NAME:$IMAGE_TAG $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG",
-					"docker tag $IMAGE_REPO_NAME:$IMAGE_TAG $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$IMAGE_REPO_NAME:latest",
 				},
 			},
+			//  ECR へ push
 			"post_build": map[string]interface{}{
 				"commands": []string{
 					"echo Build completed on `date`",
 					"docker push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG",
-					"docker push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$IMAGE_REPO_NAME:latest",
 					imageDefinitionsCommand,
 				},
 			},
 		},
+		// artifacts.files に指定したファイルだけが buildOutput に含まれる。
 		"artifacts": map[string]interface{}{
 			"files": []string{"imagedefinitions.json"},
 		},
@@ -77,9 +83,6 @@ func NewPipelineStack(scope constructs.Construct, id string, cfg config.Config, 
 			},
 			"IMAGE_REPO_NAME": {
 				Value: ecsStack.Repository.RepositoryName(),
-			},
-			"IMAGE_TAG": {
-				Value: _jsii_.String("latest"),
 			},
 		},
 		BuildSpec: awscodebuild.BuildSpec_FromObject(&buildSpecObject),
@@ -117,9 +120,11 @@ func NewPipelineStack(scope constructs.Construct, id string, cfg config.Config, 
 		},
 	})
 
+	// Deploy ステージ
 	pipeline.AddStage(&awscodepipeline.StageOptions{
 		StageName: _jsii_.String("Deploy"),
 		Actions: &[]awscodepipeline.IAction{
+			// Service から現行タスク定義を特定し、Input 内で name が一致するコンテナのイメージだけを差し替える。
 			awscodepipelineactions.NewEcsDeployAction(&awscodepipelineactions.EcsDeployActionProps{
 				ActionName: _jsii_.String("EcsDeploy"),
 				Service:    ecsStack.Service,
