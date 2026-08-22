@@ -36,6 +36,9 @@
         "imagedefinitions",
         "shrimptails",
         "awscodepipeline",
-        "awscodepipelineactions"
+        "awscodepipelineactions",
+        "awsecs",
+        "awselasticloadbalancingv2",
+        "awscodedeploy",
     ]
 }

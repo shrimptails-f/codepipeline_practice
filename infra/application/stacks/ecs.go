@@ -57,6 +57,9 @@ func NewEcsStack(scope constructs.Construct, id string, cfg config.Config, albSt
 	service := awsecs.NewFargateService(stack, _jsii_.String("Service"), &awsecs.FargateServiceProps{
 		Cluster:        cluster,
 		TaskDefinition: taskDefinition,
+		DeploymentController: &awsecs.DeploymentController{
+			Type: awsecs.DeploymentControllerType_CODE_DEPLOY,
+		},
 		DesiredCount:   _jsii_.Number(cfg.DesiredCount),
 		AssignPublicIp: _jsii_.Bool(true),
 		SecurityGroups: &[]awsec2.ISecurityGroup{serviceSecurityGroup},
