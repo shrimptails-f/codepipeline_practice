@@ -13,11 +13,12 @@ func main() {
 		_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
 	})
 
+	const port string = ":80"
 	server := &http.Server{
-		Addr:    ":8080",
+		Addr:    port,
 		Handler: mux,
 	}
 
-	log.Println("listening on :8080")
+	log.Println("listening on %s", port)
 	log.Fatal(server.ListenAndServe())
 }

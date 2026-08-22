@@ -13,6 +13,6 @@ WORKDIR /app
 
 COPY --from=builder /out/app /app/app
 
-EXPOSE 8080
+EXPOSE 80
 
 ENTRYPOINT ["/app/app"]
