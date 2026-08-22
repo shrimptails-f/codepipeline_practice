@@ -20,6 +20,6 @@ func devConfig() Config {
 		TaskCPU:           1024,
 		TaskMemoryMiB:     2048,
 		HealthCheckPath:   "/",
-		BootstrapImageTag: "1",
+		BootstrapImageTag: "real",
 	}
 }

@@ -19,6 +19,6 @@ func main() {
 		Handler: mux,
 	}
 
-	log.Println("listening on %s", port)
+	log.Printf("listening on %s", port)
 	log.Fatal(server.ListenAndServe())
 }
