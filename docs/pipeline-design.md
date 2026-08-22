@@ -1,10 +1,10 @@
 # CodePipeline 設計
 
-本書は `dev` 環境のアプリケーションを ECS Fargate へ継続デプロイする CodePipeline の設計をまとめた文書です。
+本書は `dev` 環境のアプリケーションをECS Fargateへ継続デプロイするCodePipelineの設計をまとめた文書です。デプロイにはCodeDeployが制御するECS Blue/Green方式を使用します。
 
 ## 目的
 
-GitHub の `develop` ブランチへの変更を起点に Docker イメージをビルドして ECR へ push し、ECS Fargate サービスへ自動デプロイします。
+GitHubの`develop`ブランチへの変更を起点にDockerイメージをビルドしてECRへpushし、Blue/Green方式でECS Fargate Serviceへ自動デプロイします。
 
 ## 全体構成
 
@@ -16,16 +16,20 @@ GitHub develop ブランチ
         v
 Source: CodeConnections
         |
-        | SourceOutput
+        | SourceOutput（ソースコード、appspec.yaml）
         v
 Build: CodeBuild
         |
-        | BuildOutput (imagedefinitions.json)
+        | BuildOutput（taskdef.json、imageDetail.json）
         v
-Deploy: ECS Deploy Action
+Deploy: CodeDeploy ECS Deploy Action
         |
         v
-ECS Fargate Service
+CodeDeploy
+        |
+        | Green Task Setを作成してトラフィックを切り替え
+        v
+ECS Fargate Service + ALB
 ```
 
 | 項目 | 値 |
@@ -35,10 +39,14 @@ ECS Fargate Service
 | 対象ブランチ | `develop` |
 | ECR リポジトリ | `dev-codepipeline-practice-app` |
 | ECS コンテナ名 | `app` |
+| ECS Deployment Controller | `CODE_DEPLOY` |
+| CodeDeploy Deployment Config | `CodeDeployDefault.ECSAllAtOnce` |
 
 ## Source ステージ
 
-AWS CodeConnections を使用して GitHub リポジトリへ接続します。`develop` ブランチの変更を検知すると Pipeline を起動し、取得したソースコードを `SourceOutput` として Build ステージへ渡します。
+AWS CodeConnectionsを使用してGitHubリポジトリへ接続します。`develop`ブランチの変更を検知するとPipelineを起動し、取得したソースコードを`SourceOutput`としてBuildステージへ渡します。
+
+`SourceOutput`はDeployステージにも渡されます。CodeDeploy ECS Deploy Actionは、リポジトリルートの`appspec.yaml`をこのArtifactから読み込みます。ローカルにファイルがあるだけではPipelineから参照できないため、`appspec.yaml`を対象ブランチへcommitしてpushしておく必要があります。
 
 Connection は事前に AWS コンソールで作成し、GitHub で認可を完了して `Available` の状態にします。デプロイ時は Connection ARN を環境変数で CDK へ渡します。
 
@@ -52,17 +60,19 @@ CodeBuild の `LinuxBuildImage.STANDARD_7_0` を使用します。Docker イメ�
 
 処理内容は次のとおりです。
 
-1. ECR へログインする。
-2. CodeBuild の Build Number から ECR のイメージタグを生成する。
-3. Docker イメージをビルドする。
-4. 採番タグを付与して ECR へ push する。
-5. ECS デプロイ用の `imagedefinitions.json` を生成する。
+1. ECRへログインする。
+2. CodeBuildのBuild NumberからECRのイメージタグを生成する。
+3. ECS Serviceから現在稼働中のTask Definition ARNを取得する。
+4. Task Definitionを取得し、`taskdef.json`を生成する。
+5. Dockerイメージをビルドする。
+6. 採番タグを付与してECRへpushする。
+7. デプロイ対象のイメージURIを記載した`imageDetail.json`を生成する。
 
-CodeBuild プロジェクトには対象ECRリポジトリへのpull/push権限を付与します。
+CodeBuildプロジェクトには対象ECRリポジトリへのpull/push権限に加え、`ecs:DescribeServices`と`ecs:DescribeTaskDefinition`を付与します。
 
 ### イメージタグ
 
-初回の ECS デプロイに使用するイメージをタグ `1` で手動 push しているため、Pipeline が生成するタグは CodeBuild の Build Number に `1` を加算します。
+Pipelineが生成するタグはCodeBuildのBuild Numberに`1`を加算します。
 
 ```bash
 IMAGE_TAG=$((CODEBUILD_BUILD_NUMBER + 1))
@@ -78,43 +88,89 @@ ECR へ push するのは採番タグだけです。ECS のデプロイでも、
 
 Build Number は CodeBuild プロジェクト単位の値です。失敗したビルドでも番号が消費されるため欠番が発生する可能性があり、CodeBuild プロジェクトを再作成した場合は採番がリセットされます。
 
-### Build 成果物
+### 現在のTask Definitionの取得
 
-Build ステージは次の形式の `imagedefinitions.json` を生成し、`BuildOutput` として Deploy ステージへ渡します。`BuildOutput` に含まれるファイルは BuildSpec の `artifacts.files` で指定しており、現状はこの1ファイルだけです。
+Dockerイメージ以外の設定を引き継ぐため、BuildステージはECS Serviceが現在使用しているTask Definitionを取得します。
 
-```json
-[
-  {
-    "name": "app",
-    "imageUri": "654654388040.dkr.ecr.ap-northeast-1.amazonaws.com/dev-codepipeline-practice-app:2"
-  }
-]
+取得したJSONから、Task Definitionの再登録時に指定できない次のメタ情報を削除します。
+
+- `taskDefinitionArn`
+- `revision`
+- `status`
+- `requiresAttributes`
+- `compatibilities`
+- `registeredAt`
+- `registeredBy`
+
+さらに、コンテナ名`app`の`image`を`<IMAGE1_NAME>`へ置き換えて`taskdef.json`を生成します。CodeDeploy ECS Deploy Actionがこのプレースホルダーを新しいイメージURIへ置換します。
+
+### Build成果物
+
+Buildステージは次の2ファイルを`BuildOutput`としてDeployステージへ渡します。
+
+```text
+BuildOutput
+|-- taskdef.json
+`-- imageDetail.json
 ```
 
-`name` は ECS タスク定義のコンテナ名と一致させます。
+`imageDetail.json`は次の形式です。
+
+```json
+{
+  "ImageURI": "654654388040.dkr.ecr.ap-northeast-1.amazonaws.com/dev-codepipeline-practice-app:2"
+}
+```
+
+Dockerイメージ本体はECRへ保存されます。Pipeline ArtifactにはDockerイメージ本体ではなく、Task Definition templateとデプロイ対象のイメージURIだけを含めます。
 
 ## Deploy ステージ
 
-`imagedefinitions.json` 自体は現行のECSタスク定義を参照しません。ECS Deploy Actionが設定されたECS Serviceから現行タスク定義を特定し、`name` が一致するコンテナのイメージだけを `imageUri` へ差し替えた新しいリビジョンを作成します。その後、ECS Fargate Serviceを新しいタスク定義へ更新し、タスクをローリング更新します。
+Deployステージは`CodeDeployEcsDeployAction`を使用します。Deploy Actionには次の入力を渡します。
 
-初回の ECS Stack 作成時だけ手動 push 済みのタグ `1` を使用し、以降は Pipeline が生成した採番タグを使用します。
+- Task Definition template: `BuildOutput/taskdef.json`
+- AppSpec: `SourceOutput/appspec.yaml`
+- Image details: `BuildOutput/imageDetail.json`
+
+Deploy Actionは`taskdef.json`の`<IMAGE1_NAME>`を`imageDetail.json`の`ImageURI`へ置換し、新しいTask Definition revisionを登録します。その後、CodeDeployがGreen Task Setを作成します。
+
+Green側がALBのヘルスチェックに合格すると、CodeDeployがProduction Listenerの転送先をBlue Target GroupからGreen Target Groupへ切り替えます。検証時間を短縮するため、切り替え完了後の旧Blue Task Set終了待機時間は0分にしています。
+
+Deployment Groupでは、デプロイ失敗時と手動停止時の自動ロールバックを有効にしています。CloudWatch Alarmはまだ関連付けていないため、Alarmによるロールバックは行いません。
+
+## ALBとECSのBlue/Green構成
+
+ALBにはProduction Listenerと2つのTarget Groupを設定します。
+
+```text
+ALB Production Listener :80
+        |
+        +-- Blue Target Group
+        `-- Green Target Group
+```
+
+ECS ServiceのDeployment Controllerは`CODE_DEPLOY`です。Service作成時はBlue Target Groupへ関連付け、Green Target GroupはCodeDeploy Deployment Groupへ設定します。Test Listenerは使用しません。
+
+トラフィック移行方式は`CodeDeployDefault.ECSAllAtOnce`です。Green Task Setが正常になったあと、Production Trafficを一度にGreenへ切り替えます。
 
 ## CDK Stack 間の関係
 
-Pipeline Stack は ECS Stack が公開する次のリソースを参照します。
+Pipeline StackはECS StackとALB Stackが公開する次のリソースを参照します。
 
-- ECR リポジトリ: CodeBuild のpush先とIAM権限の付与に使用する。
-- ECS Fargate Service: Deploy Actionの更新先に使用する。
+- ECRリポジトリ: CodeBuildのpush先とIAM権限の付与に使用する。
+- ECS ClusterとFargate Service: Build時のTask Definition取得とCodeDeploy Deployment Groupに使用する。
+- ALB Listenerと2つのTarget Group: CodeDeployのトラフィック切り替えに使用する。
 
-Application CDK App では `ALB -> ECS -> Pipeline` の順に依存関係を設定しているため、初回デプロイでは ALB と ECS の作成後に Pipeline を作成します。
+Application CDK Appでは`ALB -> ECS -> Pipeline`の順に依存関係を設定しているため、初回デプロイではALBとECSの作成後にPipelineとCodeDeploy Deployment Groupを作成します。
 
 ## 初回デプロイの前提
 
 1. Network CDK App をデプロイし、VPC と ECR リポジトリを作成する。
-2. アプリケーションイメージをタグ `1` で ECR へ手動 push する。
+2. `BootstrapImageTag`に指定したアプリケーションイメージをECRへ手動pushする。
 3. AWS CodeConnections を作成し、GitHub の認可を完了する。
 4. Connection ARN を `CODEPIPELINE_CONNECTION_ARN` に設定する。
-5. Application CDK App の全Stackをデプロイする。
+5. `appspec.yaml`を対象のGitHubブランチへcommitしてpushする。
+6. Application CDK Appの全Stackをデプロイする。
 
 ```bash
 cd /home/dev/backend/infra/application
@@ -131,16 +187,14 @@ npx cdk deploy --all
 - 厳密な欠番なしのイメージタグ採番
 - Pipeline 通知
 - 独自のデプロイ失敗判定やロールバック処理
+- Test Listener
+- Lambda Lifecycle Hook
+- CloudWatch Alarmによるロールバック
+- Canary／Linear Traffic Shift
 
-## 実装上の注意
+## Dockerfile
 
-現在の Build コマンドはリポジトリルートの `Dockerfile` を参照する形式です。
-
-```bash
-docker build -t $IMAGE_REPO_NAME:$IMAGE_TAG .
-```
-
-本リポジトリの Dockerfile は `build/Dockerfile` に配置されているため、Pipeline 実行前に Build コマンドを次の形式へ合わせる必要があります。
+Dockerfile は `build/Dockerfile` に配置しているため、Build コマンドでファイルパスを明示します。
 
 ```bash
 docker build -f build/Dockerfile -t $IMAGE_REPO_NAME:$IMAGE_TAG .

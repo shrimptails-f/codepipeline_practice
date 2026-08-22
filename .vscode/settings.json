@@ -40,5 +40,6 @@
         "awsecs",
         "awselasticloadbalancingv2",
         "awscodedeploy",
+        "taskdef",
     ]
 }
