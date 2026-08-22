@@ -113,7 +113,7 @@ func NewPipelineStack(scope constructs.Construct, id string, cfg config.Config, 
 			BlueTargetGroup:     albStack.TargetGroup,
 			GreenTargetGroup:    albStack.GreenTargetGroup,
 			Listener:            albStack.Listener,
-			TerminationWaitTime: awscdk.Duration_Minutes(_jsii_.Number(5)),
+			TerminationWaitTime: awscdk.Duration_Minutes(_jsii_.Number(0)),
 		},
 		DeploymentConfig: awscodedeploy.EcsDeploymentConfig_ALL_AT_ONCE(),
 		AutoRollback: &awscodedeploy.AutoRollbackConfig{
