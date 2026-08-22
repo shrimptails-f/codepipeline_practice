@@ -1,3 +1,4 @@
 {
-  "app": "go run main.go"
+  "app": "go run main.go",
+  "requireApproval": "any-change"
 }

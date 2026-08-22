@@ -14,11 +14,12 @@ import (
 
 type AlbStack struct {
 	awscdk.Stack
-	Vpc           awsec2.IVpc
-	LoadBalancer  awselasticloadbalancingv2.ApplicationLoadBalancer
-	Listener      awselasticloadbalancingv2.ApplicationListener
-	TargetGroup   awselasticloadbalancingv2.ApplicationTargetGroup
-	SecurityGroup awsec2.SecurityGroup
+	Vpc              awsec2.IVpc
+	LoadBalancer     awselasticloadbalancingv2.ApplicationLoadBalancer
+	Listener         awselasticloadbalancingv2.ApplicationListener
+	TargetGroup      awselasticloadbalancingv2.ApplicationTargetGroup
+	GreenTargetGroup awselasticloadbalancingv2.ApplicationTargetGroup
+	SecurityGroup    awsec2.SecurityGroup
 }
 
 func NewAlbStack(scope constructs.Construct, id string, cfg config.Config, props *awscdk.StackProps) *AlbStack {
@@ -57,6 +58,16 @@ func NewAlbStack(scope constructs.Construct, id string, cfg config.Config, props
 		},
 		TargetGroupName: _jsii_.String(common.ResourceName(cfg.Environment, "tg")),
 	})
+	greenTargetGroup := awselasticloadbalancingv2.NewApplicationTargetGroup(stack, _jsii_.String("GreenTargetGroup"), &awselasticloadbalancingv2.ApplicationTargetGroupProps{
+		Vpc:        vpc,
+		Port:       _jsii_.Number(cfg.ContainerPort),
+		Protocol:   awselasticloadbalancingv2.ApplicationProtocol_HTTP,
+		TargetType: awselasticloadbalancingv2.TargetType_IP,
+		HealthCheck: &awselasticloadbalancingv2.HealthCheck{
+			Path: _jsii_.String(cfg.HealthCheckPath),
+		},
+		TargetGroupName: _jsii_.String(common.ResourceName(cfg.Environment, "tg-g")),
+	})
 
 	listener.AddTargetGroups(_jsii_.String("DefaultTargetGroup"), &awselasticloadbalancingv2.AddApplicationTargetGroupsProps{
 		TargetGroups: &[]awselasticloadbalancingv2.IApplicationTargetGroup{targetGroup},
@@ -67,12 +78,13 @@ func NewAlbStack(scope constructs.Construct, id string, cfg config.Config, props
 	})
 
 	return &AlbStack{
-		Stack:         stack,
-		Vpc:           vpc,
-		LoadBalancer:  loadBalancer,
-		Listener:      listener,
-		TargetGroup:   targetGroup,
-		SecurityGroup: albSecurityGroup,
+		Stack:            stack,
+		Vpc:              vpc,
+		LoadBalancer:     loadBalancer,
+		Listener:         listener,
+		TargetGroup:      targetGroup,
+		GreenTargetGroup: greenTargetGroup,
+		SecurityGroup:    albSecurityGroup,
 	}
 }
 

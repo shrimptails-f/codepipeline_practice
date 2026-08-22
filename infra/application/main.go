@@ -43,6 +43,7 @@ func main() {
 		common.ResourceName(cfg.Environment, "pipeline-stack"),
 		cfg,
 		ecsStack,
+		albStack,
 		stackProps,
 	)
 	pipelineStack.AddDependency(ecsStack.Stack, nil)
